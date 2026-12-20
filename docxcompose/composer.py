@@ -690,6 +690,10 @@ class Composer(object):
                 '<w:numPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
                 '<w:ilvl w:val="0"/><w:numId w:val="%s"/></w:numPr>' % next_num_id
             )
+            # Preserve the level supplied by the mapped paragraph style.
+            levels = xpath(style_element, "./w:pPr/w:numPr/w:ilvl/@w:val")
+            if levels:
+                num_pr.ilvl.val = int(levels[0])
             paragraph_props[0].append(num_pr)
         self._numbering_restarted.add(style_id)
 

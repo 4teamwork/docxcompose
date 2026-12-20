@@ -1,5 +1,8 @@
 import pytest
 from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls
 from utils import ComposedDocument
 from utils import docx_path
 from utils import FixtureDocument
@@ -19,6 +22,36 @@ def test_abstractnums_from_styles_are_not_duplicated(multiple_numberings):
 def test_restart_first_numbering(multiple_numberings):
     paragraphs = xpath(multiple_numberings.doc.element.body, ".//w:p")
     assert len(xpath(paragraphs[9], ".//w:numId")) == 1
+
+
+def test_restart_preserves_numbering_level_from_paragraph_style():
+    source = Document()
+    numbering = source.part.numbering_part.element
+    numbering.insert(
+        0,
+        parse_xml(
+            f'<w:abstractNum {nsdecls("w")} w:abstractNumId="42">'
+            '<w:multiLevelType w:val="multilevel"/>'
+            '<w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/>'
+            '<w:lvlText w:val="%1"/></w:lvl>'
+            '<w:lvl w:ilvl="1"><w:numFmt w:val="decimal"/>'
+            '<w:lvlText w:val="Box %1.%2"/></w:lvl>'
+            "</w:abstractNum>"
+        ),
+    )
+    style = source.styles.add_style("Box Title", WD_STYLE_TYPE.PARAGRAPH)
+    num_pr = style.element.get_or_add_pPr().get_or_add_numPr()
+    num_pr.get_or_add_ilvl().val = 1
+    num_pr.get_or_add_numId().val = numbering.add_num(42).numId
+    source.add_paragraph("A numbered box", style)
+
+    composer = Composer(Document())
+    composer.append(source)
+
+    paragraph = composer.doc.paragraphs[0]
+    restarted = paragraph._p.pPr.numPr
+    assert restarted.numId.val != paragraph.style.element.pPr.numPr.numId.val
+    assert restarted.ilvl.val == 1
 
 
 def test_do_not_restart_numbering_of_bullets(mixed_numberings):
