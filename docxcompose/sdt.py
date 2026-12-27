@@ -1,6 +1,7 @@
 from lxml.etree import Element
 from lxml.etree import QName
 
+from docxcompose.utils import to_bool
 from docxcompose.utils import xpath
 
 
@@ -21,11 +22,11 @@ class StructuredDocumentTags(object):
         """Set the text content of all Structured Document Tags identified by
         an alias. Only plain text SDTs are supported.
 
-        If the SDT has the 'multiLine' property, newlines in `text` will be
+        If the SDT has 'multiLine' enabled, newlines in `text` will be
         respected, and the SDTs content will be updated with lines separated
         by line breaks.
         """
-        text = text.strip()
+        lines = text.strip().splitlines()
         tags = self.tags_by_alias(alias)
         for tag in tags:
             # Ignore if it's not a plain text SDT
@@ -34,7 +35,9 @@ class StructuredDocumentTags(object):
                 continue
 
             nsmap = tag.nsmap
-            is_multiline = bool(plain_text[0].xpath("./@w:multiLine", namespaces=nsmap))
+            is_multiline = to_bool(
+                plain_text[0].get(QName(nsmap["w"], "multiLine"), "")
+            )
 
             properties = xpath(tag, "./w:sdtPr")
             content = xpath(tag, "./w:sdtContent")
@@ -62,20 +65,13 @@ class StructuredDocumentTags(object):
             self._clean_first_run(first_run)
 
             # Now update contents by appending new text nodes.
-            #
-            # If the SDT has the multiLine property, we respect newlines
-            # in the input value string and create text nodes delimited by
-            # line breaks.
-            if not is_multiline:
-                text = text.replace("\n", " ")
-
-            lines = text.splitlines()
-            for i, line in enumerate(lines, start=1):
+            control_lines = lines if is_multiline or not lines else [" ".join(lines)]
+            for i, line in enumerate(control_lines, start=1):
                 txt_node = Element(QName(nsmap["w"], "t"))
                 txt_node.text = line
                 first_run.append(txt_node)
 
-                if i != len(lines):
+                if i != len(control_lines):
                     br = Element(QName(nsmap["w"], "br"))
                     first_run.append(br)
 
