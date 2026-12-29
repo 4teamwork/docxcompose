@@ -1,7 +1,6 @@
 import os.path
 import random
 import re
-from collections import OrderedDict
 from copy import deepcopy
 
 from docx.enum.style import WD_STYLE_TYPE
@@ -376,14 +375,12 @@ class Composer(object):
     def add_styles(self, doc, element):
         """Add styles from the given document used in the given element."""
         our_style_ids = [s.style_id for s in self.doc.styles]
-        # de-duplicate ids and keep order to make sure tests are not flaky
-        used_style_ids = list(
-            OrderedDict.fromkeys(
-                [e.val for e in xpath(element, ".//w:tblStyle|.//w:pStyle|.//w:rStyle")]
-            )
-        )
+        # Group references by their original style ID before remapping any of them.
+        style_refs = {}
+        for ref in xpath(element, ".//w:tblStyle|.//w:pStyle|.//w:rStyle"):
+            style_refs.setdefault(ref.val, []).append(ref)
 
-        for style_id in used_style_ids:
+        for style_id, refs in style_refs.items():
             our_style_id = self.mapped_style_id(style_id)
             # To preserve styles with the same id from added documents, we
             # create a copy and append a suffix to the id and name.
@@ -432,8 +429,7 @@ class Composer(object):
                     else:
                         self._current_preserved_styles[our_style_id] = matched_style_id
 
-                for el in xpath(element, ".//w:tblStyle|.//w:pStyle|.//w:rStyle"):
-                    el.val = self._current_preserved_styles[our_style_id]
+                our_style_id = self._current_preserved_styles[our_style_id]
             elif our_style_id not in our_style_ids:
                 style_element = deepcopy(doc.styles.element.get_by_id(style_id))
                 if style_element is not None:
@@ -470,16 +466,9 @@ class Composer(object):
                                         our_anum_ids[0]
                                     )
 
-            # Replace language-specific style id with our style id
             if our_style_id != style_id and our_style_id is not None:
-                style_elements = xpath(
-                    element,
-                    './/w:tblStyle[@w:val="%(styleid)s"]|'
-                    './/w:pStyle[@w:val="%(styleid)s"]|'
-                    './/w:rStyle[@w:val="%(styleid)s"]' % dict(styleid=style_id),
-                )
-                for el in style_elements:
-                    el.val = our_style_id
+                for ref in refs:
+                    ref.val = our_style_id
             # Update our style ids
             our_style_ids = [s.style_id for s in self.doc.styles]
 
