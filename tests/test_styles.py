@@ -79,6 +79,26 @@ def test_preserve_styles_with_same_id():
     assert composed == expected
 
 
+def test_preserve_styles_in_table_with_mixed_formatting():
+    composer = Composer(Document(), preserve_styles=True)
+    doc = Document()
+    doc.styles["Strong"].font.italic = True
+    table = doc.add_table(rows=1, cols=1)
+    table.style = "Table Grid"
+    paragraph = table.cell(0, 0).paragraphs[0]
+    paragraph.style = "Heading 1"
+    paragraph.add_run("Title", style="Strong")
+    paragraph.add_run("Subtitle", style="Emphasis")
+
+    composer.append(doc)
+
+    table = composer.doc.tables[0]
+    paragraph = table.cell(0, 0).paragraphs[0]
+    assert table.style.name == "Table Grid"
+    assert paragraph.style.name == "Heading 1"
+    assert [run.style.name for run in paragraph.runs] == ["Strong_1", "Emphasis"]
+
+
 def test_ignore_styles_with_same_id():
     composer = Composer(Document(docx_path("styles_preserve1.docx")))
     composer.append(Document(docx_path("styles_preserve2.docx")))

@@ -1,0 +1,1 @@
+Keep table, paragraph and character styles distinct when appending documents with ``preserve_styles=True``.
