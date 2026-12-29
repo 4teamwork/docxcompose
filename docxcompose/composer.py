@@ -24,6 +24,9 @@ from docxcompose.utils import xpath
 
 FILENAME_IDX_RE = re.compile("([a-zA-Z/_-]+)([1-9][0-9]*)?")
 RID_IDX_RE = re.compile("rId([0-9]*)")
+DIAGRAM_DRAWING = (
+    "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing"
+)
 
 REFERENCED_PARTS_IGNORED_RELTYPES = set(
     [
@@ -61,6 +64,7 @@ class Composer(object):
     def reset_reference_mapping(self):
         self.num_id_mapping = {}
         self.anum_id_mapping = {}
+        self._diagram_rids = {}
         self._numbering_restarted = set()
 
     def append(self, doc, remove_property_fields=True):
@@ -186,16 +190,32 @@ class Composer(object):
     def add_diagrams(self, doc, element):
         dgm_rels = xpath(element, ".//dgm:relIds[@r:dm]")
         for dgm_rel in dgm_rels:
-            for item, rt_type in (
-                ("dm", RT.DIAGRAM_DATA),
-                ("lo", RT.DIAGRAM_LAYOUT),
-                ("qs", RT.DIAGRAM_QUICK_STYLE),
-                ("cs", RT.DIAGRAM_COLORS),
-            ):
-                dm_rid = dgm_rel.get("{%s}%s" % (NS["r"], item))
-                dm_part = doc.part.rels[dm_rid].target_part
-                new_rid = self.doc.part.relate_to(dm_part, rt_type)
-                dgm_rel.set("{%s}%s" % (NS["r"], item), new_rid)
+            for item in ("dm", "lo", "qs", "cs"):
+                attr = "{%s}%s" % (NS["r"], item)
+                rid = dgm_rel.get(attr)
+                if rid:
+                    dgm_rel.set(attr, self._add_diagram_part(doc.part, rid))
+
+    def _add_diagram_part(self, src_part, rid):
+        # Diagrams in one document can share layout, style and color parts.
+        if rid in self._diagram_rids:
+            return self._diagram_rids[rid]
+
+        rel = self.add_relationship(src_part, self.doc.part, src_part.rels[rid])
+        self._diagram_rids[rid] = rel.rId
+        if rel.reltype == RT.DIAGRAM_DATA:
+            self._add_diagram_drawings(src_part, rel.target_part)
+        return rel.rId
+
+    def _add_diagram_drawings(self, src_part, data_part):
+        # The data model refers to the cached drawing by a document relationship.
+        data = parse_xml(data_part.blob)
+        for ext in xpath(data, ".//dsp:dataModelExt[@relId]"):
+            rid = ext.get("relId")
+            drawing = src_part.rels.get(rid)
+            if drawing is not None and drawing.reltype == DIAGRAM_DRAWING:
+                ext.set("relId", self._add_diagram_part(src_part, rid))
+                data_part._blob = serialize_part_xml(data)
 
     def add_images(self, doc, element):
         """Add images from the given document used in the given element."""
